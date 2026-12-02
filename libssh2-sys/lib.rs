@@ -5,8 +5,11 @@
 extern crate libc;
 
 extern crate libz_sys;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "openssl"))]
 extern crate openssl_sys;
+
+#[cfg(all(unix, not(any(feature = "openssl", feature = "graviola"))))]
+compile_error!("enable either the openssl or graviola feature on Unix");
 
 use libc::ssize_t;
 use libc::{c_char, c_int, c_long, c_uchar, c_uint, c_ulong, c_void, size_t};
@@ -324,6 +327,10 @@ pub type libssh2_socket_t = u32;
 pub type libssh2_socket_t = u64;
 
 extern "C" {
+    #[cfg(feature = "graviola")]
+    fn libssh2_crypto_engine() -> c_int;
+    #[cfg(feature = "graviola")]
+    fn libssh2_graviola_backend() -> c_int;
     // misc
     pub fn libssh2_init(flag: c_int) -> c_int;
     pub fn libssh2_exit();
@@ -748,6 +755,9 @@ extern "C" {
 
 #[test]
 fn smoke() {
+    #[cfg(feature = "graviola")]
+    init();
+    #[cfg(not(feature = "graviola"))]
     unsafe { libssh2_init(0) };
 }
 
@@ -768,7 +778,7 @@ pub fn init() {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "openssl", not(feature = "graviola")))]
     unsafe fn platform_init() {
         // On Unix we want to funnel through openssl_sys to initialize OpenSSL,
         // so be sure to tell libssh2 to not do its own thing as we've already
@@ -777,7 +787,20 @@ pub fn init() {
         assert_eq!(libssh2_init(LIBSSH2_INIT_NO_CRYPTO), 0);
     }
 
-    #[cfg(windows)]
+    #[cfg(feature = "graviola")]
+    fn platform_init() {
+        // SAFETY: These provider queries take no arguments and are valid before initialization.
+        let marker = unsafe { libssh2_graviola_backend() };
+        // SAFETY: The query returns the linked library's fixed crypto engine.
+        let engine = unsafe { libssh2_crypto_engine() };
+        assert_eq!(marker, 1, "libssh2 Graviola backend marker is invalid");
+        assert_eq!(engine, 6, "libssh2 was not built with Graviola");
+        // SAFETY: Once serializes this library's initialization and zero selects normal setup.
+        let status = unsafe { libssh2_init(0) };
+        assert_eq!(status, 0);
+    }
+
+    #[cfg(all(windows, not(feature = "graviola")))]
     unsafe fn platform_init() {
         // On Windows we want to be sure to tell libssh2 to initialize
         // everything, as we're not managing crypto elsewhere ourselves. Also to

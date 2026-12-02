@@ -16,6 +16,18 @@ Rust bindings to libssh2, an ssh client library.
 ssh2 = "0.9"
 ```
 
+To use a Graviola-backed libssh2 installed through `pkg-config`, disable the
+default OpenSSL feature and select Graviola:
+
+```toml
+ssh2 = { version = "0.9", default-features = false, features = ["graviola"] }
+```
+
+This requires the owned libssh2 headers and static libraries, including their
+Graviola bridge. The build rejects headers without Graviola support, and
+initialization rejects a library built with another crypto provider. The
+OpenSSL and Graviola features cannot be combined.
+
 ## Building on OSX 10.10+
 
 This library depends on OpenSSL. To get OpenSSL working follow the

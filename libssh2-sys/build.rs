@@ -22,6 +22,82 @@ const MIN_LIBSSH2_VERSION: semver::Version = semver::Version::new(1, 10, 0);
 fn main() {
     let zlib_ng_compat = env::var("CARGO_FEATURE_ZLIB_NG_COMPAT").is_ok();
 
+    if env::var_os("CARGO_FEATURE_GRAVIOLA").is_some() {
+        assert!(
+            env::var_os("CARGO_FEATURE_OPENSSL").is_none(),
+            "graviola and openssl features cannot be combined"
+        );
+        assert!(
+            env::var_os("CARGO_FEATURE_OPENSSL_ON_WIN32").is_none(),
+            "graviola and openssl-on-win32 features cannot be combined"
+        );
+        assert!(
+            !zlib_ng_compat,
+            "graviola cannot use zlib-ng-compat with system libssh2"
+        );
+        let lib = pkg_config::Config::new()
+            .statik(true)
+            .probe("libssh2")
+            .expect("graviola requires a pkg-config libssh2 package");
+        let version = semver::Version::parse(&lib.version).expect("invalid libssh2 version");
+        assert!(
+            version >= MIN_LIBSSH2_VERSION,
+            "libssh2 {} is older than the required minimum {}",
+            version,
+            MIN_LIBSSH2_VERSION
+        );
+        println!("cargo:rerun-if-changed=graviola_check.c");
+        let mut check = cc::Build::new().get_compiler().to_command();
+        check.arg("graviola_check.c");
+        for path in &lib.include_paths {
+            check.arg("-I").arg(path);
+            println!("cargo:include={}", path.display());
+            println!("cargo:rerun-if-changed={}", path.join("libssh2.h").display());
+        }
+        for (name, value) in &lib.defines {
+            match value {
+                Some(value) => { check.arg(format!("-D{name}={value}")); }
+                None => { check.arg(format!("-D{name}")); }
+            }
+        }
+        for path in &lib.link_paths {
+            check.arg("-L").arg(path);
+        }
+        for name in &lib.libs {
+            if name == "ssh2" {
+                let archive = lib.link_paths.iter()
+                    .map(|path| path.join("libssh2.a"))
+                    .find(|path| path.is_file())
+                    .expect("graviola requires a static libssh2 archive");
+                println!("cargo:rerun-if-changed={}", archive.display());
+                check.arg(archive);
+            } else {
+                check.arg(format!("-l{name}"));
+            }
+        }
+        assert!(
+            lib.libs.iter().any(|name| name == "ssh2"),
+            "pkg-config did not select libssh2"
+        );
+        for path in &lib.link_files {
+            check.arg(path);
+        }
+        for path in &lib.framework_paths {
+            check.arg("-F").arg(path);
+        }
+        for framework in &lib.frameworks {
+            check.arg("-framework").arg(framework);
+        }
+        for args in &lib.ld_args {
+            check.arg(format!("-Wl,{}", args.join(",")));
+        }
+        let executable = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("graviola-check");
+        let status = check.arg("-o").arg(executable).status()
+            .expect("cannot link libssh2 Graviola probe");
+        assert!(status.success(), "pkg-config libssh2 does not provide the Graviola backend");
+        return;
+    }
+
     if !zlib_ng_compat && try_vcpkg() {
         return;
     }
