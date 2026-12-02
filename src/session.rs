@@ -1,4 +1,3 @@
-// Usings for openssl function userauth_pubkey_memory()
 #[cfg(any(unix, feature = "vendored-openssl", feature = "openssl-on-win32"))]
 use libc::size_t;
 use libc::{self, c_char, c_int, c_long, c_uint, c_void};
@@ -540,7 +539,8 @@ impl Session {
 
     /// Attempt public key authentication using a PEM encoded private key from
     /// memory. Public key is computed from private key if none passed.
-    /// This is available with openssl enabled (Required for Unix, or with vendored-openssl or openssl-on-win32 features).
+    /// Available on Unix and with OpenSSL enabled on Windows. Supported key
+    /// formats depend on the libssh2 crypto provider.
     #[cfg(any(unix, feature = "vendored-openssl", feature = "openssl-on-win32"))]
     pub fn userauth_pubkey_memory(
         &self,
